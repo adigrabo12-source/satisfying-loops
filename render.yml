@@ -1,0 +1,60 @@
+name: render
+on: workflow_dispatch
+jobs:
+  r3d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [1,2,3,4,6,7,9,10,12,13,16,17]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install bpy numpy soundfile
+      - run: RW=720 RH=1280 SAMP=24 python scene2.py -- ${{ matrix.v }} frames 0 96
+      - run: |
+          python -c "import music2;print(music2.make(100+${{ matrix.v }},12,'m.wav'))"
+          ffmpeg -v error -y -framerate 24 -i frames/f%04d.jpg -i m.wav -vf "loop=2:size=96:start=0,scale=1080:1920:flags=lanczos,format=yuv420p" -t 12 -c:v libx264 -crf 24 -preset medium -c:a aac -b:a 160k -shortest film.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-3d-${{ matrix.v }}
+          path: film.mp4
+  sand:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [0,1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install numpy soundfile pillow
+      - run: |
+          python -c "import music2;print(music2.make(300+${{ matrix.v }},12,'film.mp4.wav'))"
+          python sand.py ${{ matrix.v }} film.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-sand-${{ matrix.v }}
+          path: film.mp4
+  publish:
+    needs: [r3d, sand]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: films
+      - run: |
+          git config user.name bot && git config user.email bot@example.com
+          git checkout -B films
+          git add -f films
+          git commit -m "rendered films"
+          git push -f origin films
